@@ -1,0 +1,68 @@
+---
+title: "Clinic Scheduler"
+description: "Appointment and patient management system for a psychology clinic — built with Next.js 16, TypeScript, and PostgreSQL to replace a spreadsheet-based routine."
+tags: ["Next.js 16", "React 19", "TypeScript", "PostgreSQL", "JWT", "AES-256-GCM", "RBAC"]
+date: "2026-12-19"
+---
+
+## Overview
+
+Clinic Scheduler is the internal control panel for a psychology clinic. Until now the clinic ran on spreadsheets: patients, psychologists and the appointment calendar lived in separate files, and nothing stopped two sessions from landing on the same hour.
+
+The system replaces that with a single application where the reception desk schedules sessions, psychologists see their own agenda, and an administrator manages the team. It is the companion of the clinic's public landing page.
+
+**Status:** it reached the acceptance-testing phase with the clinic and a full QA pass, but it is not in production yet. The data it handles is sensitive health-related information, so I preferred to harden it before putting real patients in it.
+
+## Tech Stack
+
+- **Framework**: Next.js 16 (App Router) with React 19
+- **Language**: TypeScript in strict mode
+- **API**: Route Handlers under `/api/v1`, with plain service modules for business logic
+- **Database**: PostgreSQL through `pg` with raw parameterized SQL (no ORM)
+- **Authentication**: JWT (HS256, via `jose`) with passwords hashed by `bcryptjs`
+- **Encryption**: RSA-OAEP for the login payload, AES-256-GCM for clinical notes
+- **Testing**: Node's built-in test runner, no extra dependencies
+- **Tooling**: Spec-Driven Development, Bruno collection for the API, GitHub Actions (type-check and build)
+- **Hosting**: Vercel
+
+## Features
+
+- Patient and psychologist registry with soft delete, so history is never lost
+- Appointment calendar where the database itself rejects overlapping sessions (a PostgreSQL `EXCLUDE` constraint on the time range), plus a friendly pre-check in the service layer
+- A patient cannot be booked in two places at the same time, and a canceled session frees its slot
+- Three roles: administrator, receptionist and psychologist. Only the reception schedules, edits and deletes sessions; psychologists have a read-only view of their own agenda and of the patients they treat
+- Login credentials are encrypted in the browser before they are sent, and an account is locked for 15 minutes after 3 failed attempts (tracked in the database, so it works across serverless instances)
+- Clinical notes are encrypted at rest with AES-256-GCM
+- Every API error is returned in English and translated for the user in the interface, which is Portuguese only
+- Responsive layout: on phones the tables turn into cards and the actions never hide off-screen
+
+## How It Works
+
+The application is a single Next.js project, with no separate backend. Route Handlers only authenticate, validate input and map errors to HTTP responses; everything else lives in service modules that own all the SQL. A central error mapper turns database errors into clean `400`, `404` and `409` responses, so no database text ever reaches the client.
+
+Schema changes ship as numbered, append-only migrations. Features start as a written spec that is reviewed before any code is written.
+
+## Project Structure
+
+```
+clinic-scheduler/
+├── infra/migrations/     # schema.sql + numbered migrations (soft delete, login attempts…)
+├── specs/                # one spec per feature, written before the code
+├── tests/                # unit tests (encryption) and API integration tests
+└── src/
+    ├── app/
+    │   ├── api/v1/       # Route Handlers (auth, patients, psychologists, appointments)
+    │   ├── dashboard/    # Appointment calendar and list
+    │   └── patients/ psychologists/ login/
+    └── lib/
+        ├── server/       # Services, database pool, JWT, field encryption
+        └── api.ts        # Typed client used by the pages
+```
+
+## Lessons Learned
+
+Writing the tests exposed more than reading the code did. A script that simply exercised every endpoint as each role found a privilege escalation, wipe endpoints that were open to the reception desk, and database errors leaking straight into API responses. None of it was visible in the screens.
+
+Sensitive data changes the order of the work. Encryption, role checks and login protection were cheap to add before launch and would have been painful after it, which is why the project stays out of production until they are in place.
+
+I also learned to test the interface the way a person uses it, on a phone. Layouts that look fine on a desktop can quietly hide the most important buttons on a small screen.
